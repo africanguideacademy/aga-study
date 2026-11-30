@@ -60,6 +60,7 @@ function doPost(e) {
   try { d = JSON.parse(e.postData.contents); } catch (x) { return out_({ ok: false, error: 'bad json' }); }
   if (!d || d.app !== 'aga-study') return out_({ ok: false, error: 'unknown sender' });
   if (d.type === 'photo') return out_(savePhoto_(d));
+  if (d.type === 'sighting') return out_(saveSighting_(d));
   const surname = clean_(d.surname), first = clean_(d.first), idRaw = clean_(d.idno, 40), idNorm = normId_(idRaw);
   if (!surname || !first || idNorm.length < 5) return out_({ ok: false, error: 'missing details' });
 
@@ -100,7 +101,68 @@ function doPost(e) {
 // ============================================================
 // SIGHTINGS (camp lists: Kwapa / Kalahari / Other) and EXAM PRACTICE results, sent with a progress submission
 // ============================================================
-const SIGHT_HEAD = ['Submitted', 'Surname', 'First names', 'Omang / Passport', 'Student ID (registry)', 'Camp', 'Date seen', 'Species', 'Subject', 'How many', 'Note'];
+const SIGHT_HEAD = ['Submitted', 'Surname', 'First names', 'Omang / Passport', 'Student ID (registry)', 'Camp', 'Date seen', 'Species', 'Subject', 'How many', 'Note',
+  'Time seen', 'Latitude', 'Longitude', 'Accuracy (m)', 'With young', 'Location hidden', 'Key', 'Sent'];
+// Anti-poaching / disturbance: rhino and pangolin locations are never stored; a lion seen with cubs
+// is stored for AGA staff but never shown on the live map. (The app applies the same rules.)
+const NO_LOCATION = /rhino|pangolin/i;
+const HIDE_WITH_YOUNG = /^lion$/i;
+function sightRow_(who, s, source) {
+  const lat = Number(s.lat), lng = Number(s.lng), name = clean_(s.name, 80), young = s.young === true;
+  const noLoc = NO_LOCATION.test(name) || !isFinite(lat) || !isFinite(lng) || (!lat && !lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180;
+  const hidden = noLoc || (young && HIDE_WITH_YOUNG.test(name));
+  return who.concat([clean_(s.camp, 20), clean_(s.date, 10), name, clean_(s.sub, 40), num_(s.n) || '', clean_(s.note, 120),
+    clean_(s.time, 5), noLoc ? '' : Math.round(lat * 1e5) / 1e5, noLoc ? '' : Math.round(lng * 1e5) / 1e5, noLoc ? '' : Math.round(num_(s.acc)) || '',
+    young ? 'Yes' : '', hidden ? 'Yes' : '', clean_(s.k, 20), source]);
+}
+// One sighting, sent the moment the student saves it (app: "I saw this" / Sightings tab). Shows on the live map.
+function saveSighting_(d) {
+  const surname = clean_(d.surname), first = clean_(d.first), idRaw = clean_(d.idno, 40), idNorm = normId_(idRaw);
+  const s = d.sighting || {};
+  if (!surname || !first || idNorm.length < 5 || !clean_(s.name)) return { ok: false, error: 'missing details' };
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const sh = tab_(getBook_(), 'Sightings', SIGHT_HEAD);
+    const key = clean_(s.k, 20);
+    // the app retries when the signal drops: never add the same sighting twice
+    if (key && sh.getLastRow() > 1) {
+      const keyCol = SIGHT_HEAD.indexOf('Key') + 1, n = Math.min(sh.getLastRow() - 1, 3000);
+      if (sh.getRange(sh.getLastRow() - n + 1, keyCol, n, 1).getValues().some(r => String(r[0]) === key)) return { ok: true, dup: true };
+    }
+    sh.appendRow(sightRow_([new Date(), surname, first, idRaw, lookupStudentId_(idNorm)], s, 'Live'));
+    CacheService.getScriptCache().remove('live');
+  } finally {
+    lock.releaseLock();
+  }
+  return { ok: true };
+}
+// GET ?action=live -> the last 14 days of sightings for the live page. First name + surname initial only;
+// hidden locations (rhino, pangolin, lion with cubs) are sent without coordinates.
+function liveSightings_() {
+  const cache = CacheService.getScriptCache(), hit = cache.get('live');
+  if (hit) return JSON.parse(hit);
+  const sh = getBook_().getSheetByName('Sightings');
+  const out = [];
+  if (sh && sh.getLastRow() > 1) {
+    const n = Math.min(sh.getLastRow() - 1, 2500), cols = Math.max(sh.getLastColumn(), SIGHT_HEAD.length);
+    const rows = sh.getRange(sh.getLastRow() - n + 1, 1, n, cols).getValues();
+    const since = Date.now() - 14 * 864e5, H = {}; SIGHT_HEAD.forEach((h, i) => { H[h] = i; });
+    for (let i = rows.length - 1; i >= 0 && out.length < 400; i--) {
+      const r = rows[i], t = r[0] instanceof Date ? r[0].getTime() : 0;
+      if (t < since || /^TEST/i.test(normId_(r[H['Omang / Passport']]))) continue;
+      const hidden = r[H['Location hidden']] === 'Yes' || NO_LOCATION.test(String(r[H.Species]));
+      const date = r[H['Date seen']] instanceof Date ? Utilities.formatDate(r[H['Date seen']], 'Africa/Gaborone', 'yyyy-MM-dd') : String(r[H['Date seen']] || '');
+      out.push({ ts: t, who: `${String(r[H['First names']]).trim().split(/\s+/)[0]} ${String(r[H.Surname]).trim().charAt(0)}.`,
+        name: String(r[H.Species]), sub: String(r[H.Subject]), camp: String(r[H.Camp]), date, time: String(r[H['Time seen']] || ''),
+        n: Number(r[H['How many']]) || 0, note: String(r[H.Note] || ''), young: r[H['With young']] === 'Yes',
+        lat: hidden || r[H.Latitude] === '' ? null : Number(r[H.Latitude]), lng: hidden || r[H.Longitude] === '' ? null : Number(r[H.Longitude]), hidden });
+    }
+  }
+  const res = { ok: true, sightings: out, at: Date.now() };
+  try { cache.put('live', JSON.stringify(res), 60); } catch (e) { /* too big to cache */ }
+  return res;
+}
 const EXAM_HEAD = ['Submitted', 'Surname', 'First names', 'Omang / Passport', 'Student ID (registry)', 'Exam date', 'Questions', 'Correct', 'Score', 'Minutes', 'Time ran out', 'By subject'];
 function tab_(ss, name, head) {
   let sh = ss.getSheetByName(name);
@@ -108,13 +170,14 @@ function tab_(ss, name, head) {
     sh = ss.insertSheet(name);
     sh.getRange(1, 1, 1, head.length).setValues([head]).setFontWeight('bold').setBackground('#fbecd2');
     sh.setFrozenRows(1);
+  } else if (sh.getLastColumn() < head.length) {   // columns added later (e.g. sighting GPS): add their headings
+    sh.getRange(1, 1, 1, head.length).setValues([head]).setFontWeight('bold').setBackground('#fbecd2');
   }
   return sh;
 }
 function recordExtras_(ss, d, now, idRaw, surname, first, studentId) {
   const who = [now, surname, first, idRaw, studentId];
-  const sights = (Array.isArray(d.sightings) ? d.sightings : []).slice(0, 500).map(s => who.concat([clean_(s.camp, 20), clean_(s.date, 10),
-    clean_(s.name, 80), clean_(s.sub, 40), num_(s.n) || '', clean_(s.note, 120)]));
+  const sights = (Array.isArray(d.sightings) ? d.sightings : []).slice(0, 500).map(s => sightRow_(who, s, 'With progress'));
   if (sights.length) { const sh = tab_(ss, 'Sightings', SIGHT_HEAD); sh.getRange(sh.getLastRow() + 1, 1, sights.length, SIGHT_HEAD.length).setValues(sights); }
   const exams = (Array.isArray(d.exams) ? d.exams : []).slice(0, 50).map(x => {
     const by = Object.entries(x.by || {}).slice(0, 20).map(([k, v]) => `${clean_(k, 40)}: ${num_(v && v[0])}/${num_(v && v[1])}`).join('; ');
@@ -131,8 +194,11 @@ function recordExtras_(ss, d, now, idRaw, surname, first, studentId) {
 // (or Rejected). Approved photos are pulled into the app by tools/sync-photos.js.
 // ============================================================
 const PHOTO_HEAD = ['Submitted', 'Species', 'Scientific name', 'App list', 'Item ID', 'First names', 'Surname', 'Omang / Passport',
-  'Student ID (registry)', 'Where taken', 'Photo', 'File ID', 'Status', 'Notes'];
-const PHOTO_COL = { species: 2, sci: 3, module: 4, item: 5, first: 6, surname: 7, fileId: 12, status: 13 };
+  'Student ID (registry)', 'Where taken', 'Photo', 'File ID', 'Status', 'Notes', 'Label', 'Alerted'];
+// Label = what the photo shows (Male, Female, Sub-adult...), shown under the photo in the app.
+// Alerted = when the alert email went out (set by the AGA Public API, PocketGuide.js).
+const PHOTO_COL = { species: 2, sci: 3, module: 4, item: 5, first: 6, surname: 7, fileId: 12, status: 13, label: 15 };
+const PHOTO_LABELS = ['Adult male', 'Adult female', 'Adult', 'Sub-adult', 'Juvenile', 'Young / baby', 'Breeding plumage', 'Non-breeding', 'In flight', 'Close-up', 'Habitat', 'Other'];
 const MAX_PHOTO_BYTES = 6 * 1024 * 1024;
 
 function photoSheet_() {
@@ -142,6 +208,8 @@ function photoSheet_() {
     sh = ss.insertSheet('Photos');
     sh.getRange(1, 1, 1, PHOTO_HEAD.length).setValues([PHOTO_HEAD]).setFontWeight('bold').setBackground('#fbecd2');
     sh.setFrozenRows(1);
+  } else if (sh.getLastColumn() < PHOTO_HEAD.length) {
+    sh.getRange(1, 1, 1, PHOTO_HEAD.length).setValues([PHOTO_HEAD]).setFontWeight('bold').setBackground('#fbecd2');
   }
   // Approved = add to the species' photo gallery; Approved (main photo) = replace its main photo
   sh.getRange(2, PHOTO_COL.status, 2000, 1).setDataValidation(
@@ -179,7 +247,8 @@ function savePhoto_(d) {
     const file = photoFolder_().createFile(Utilities.newBlob(bytes, mime, name));
     file.setDescription(`Pocket Guide photo of ${species} by ${first} ${surname}. Where: ${clean_(d.where, 120)}`);
     photoSheet_().appendRow([new Date(), species, clean_(d.sci, 80), clean_(d.module, 40), clean_(d.itemId, 80), first, surname, idRaw,
-      idNorm ? lookupStudentId_(idNorm) : '', clean_(d.where, 120), file.getUrl(), file.getId(), 'Pending', '']);
+      idNorm ? lookupStudentId_(idNorm) : '', clean_(d.where, 120), file.getUrl(), file.getId(), 'Pending', '',
+      PHOTO_LABELS.indexOf(d.label) >= 0 ? d.label : '', '']);
   } finally {
     lock.releaseLock();
   }
@@ -195,11 +264,13 @@ function approvedPhotos_() {
     .filter(r => /^Approved/.test(String(r[PHOTO_COL.status - 1]).trim()) && r[PHOTO_COL.fileId - 1])
     .map(r => ({ fileId: String(r[PHOTO_COL.fileId - 1]), species: String(r[PHOTO_COL.species - 1]), sci: String(r[PHOTO_COL.sci - 1]),
       module: String(r[PHOTO_COL.module - 1]), itemId: String(r[PHOTO_COL.item - 1]),
-      credit: `${r[PHOTO_COL.first - 1]} ${r[PHOTO_COL.surname - 1]}`.trim(), submitted: r[0], main: /main/i.test(String(r[PHOTO_COL.status - 1])) }));
+      credit: `${r[PHOTO_COL.first - 1]} ${r[PHOTO_COL.surname - 1]}`.trim(), submitted: r[0], main: /main/i.test(String(r[PHOTO_COL.status - 1])),
+      label: String(r[PHOTO_COL.label - 1] || '') }));
 }
 function doGet(e) {
   const p = (e && e.parameter) || {};
   if (p.action === 'photos') return out_({ ok: true, photos: approvedPhotos_() });
+  if (p.action === 'live') return out_(liveSightings_());
   if (p.action === 'photo' && p.id) {
     if (!approvedPhotos_().some(x => x.fileId === p.id)) return out_({ ok: false, error: 'not approved' });
     const b = DriveApp.getFileById(p.id).getBlob();

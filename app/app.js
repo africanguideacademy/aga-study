@@ -11,6 +11,11 @@
 
   // ---------- icons (inline SVG, inherit text colour) ----------
   const P = {
+    pin: '<path d="M12 22s7-6.2 7-12a7 7 0 0 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="10" r="2.5"/>',
+    lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+    refresh: '<path d="M20 11a8 8 0 0 0-14.8-4M4 4v4h4M4 13a8 8 0 0 0 14.8 4M20 20v-4h-4"/>',
+    left: '<path d="M15 18l-6-6 6-6"/>',
+    right: '<path d="M9 18l6-6-6-6"/>',
     home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20h5v-6h4v6h5V9.5"/>',
     chart: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
     download: '<path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 19h16"/>',
@@ -96,8 +101,8 @@
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
   const modById = id => DATA.modules.find(m => m.id === id);
-  // a species can have up to 3 photos (main + gallery); quizzes and cards show a random one
-  const allPhotos = i => [{ photo: i.photo, credit: i.credit, license: i.license, src: i.src }].concat(i.photos || []).filter(p => p.photo);
+  // a species can have up to 5 photos (main + 4 in the gallery, e.g. male, female, sub-adult); quizzes and cards show a random one
+  const allPhotos = i => [{ photo: i.photo, credit: i.credit, license: i.license, src: i.src, label: i.label }].concat(i.photos || []).filter(p => p.photo);
   const pickPhoto = i => { const a = allPhotos(i); return a.length ? a[Math.floor(Math.random() * a.length)].photo : i.photo; };
   const pct = (a, b) => b ? Math.round(100 * a / b) : 0;
   const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
@@ -244,7 +249,7 @@
     if (p[0] === 'credits') return renderCredits();
     if (p[0] === 'exam') return renderExam();
     if (p[0] === 'weak') return renderWeak();
-    if (p[0] === 'sightings') return renderSightings();
+    if (p[0] === 'sightings') return p[1] === 'live' ? renderLive() : renderSightings();
     if (p[0] === 'manual') {
       if (p[1] === 'p' && p[2]) return openManualPage(+p[2]);
       return p[1] ? renderManualChapter(p[1], +p[2] || 0) : renderManual();
@@ -728,8 +733,12 @@
     const label = (f, l) => (LABELS[subj.id] || {})[f] || l;
     const facts = info ? FACTS.filter(([f]) => info[f]).map(([f, l]) => `<div class="fact"><div class="fl">${label(f, l)}</div><div class="fv">${esc(info[f])}</div></div>`).join('') : '';
     show(`<div class="card species">
-        ${(() => { const ph = allPhotos(it); if (!ph.length) return ''; if (ph.length === 1) return `<img class="sp-photo" src="${esc(ph[0].photo)}" alt="${esc(it.name)}">`;
-          return `<div class="sp-gallery" id="spGal">${ph.map(p => `<img class="sp-photo" src="${esc(p.photo)}" alt="${esc(it.name)}" loading="lazy">`).join('')}</div><div class="sp-dots" id="spDots">${ph.map((p, k) => `<i class="${k ? '' : 'on'}"></i>`).join('')}</div>`; })()}
+        ${(() => { const ph = allPhotos(it); if (!ph.length) return '';
+          const fig = (p, k) => `<figure class="sp-fig"><img class="sp-photo" src="${esc(p.photo)}" alt="${esc(it.name)}${p.label ? ' - ' + esc(p.label) : ''}"${k ? ' loading="lazy"' : ''}>${p.label ? `<figcaption>${esc(p.label)}</figcaption>` : ''}</figure>`;
+          if (ph.length === 1) return fig(ph[0], 0);
+          return `<div class="sp-gal-wrap"><div class="sp-gallery" id="spGal">${ph.map(fig).join('')}</div>
+            <button class="gal-btn prev" id="galPrev" aria-label="Previous photo" hidden>${icon('left')}</button><button class="gal-btn next" id="galNext" aria-label="Next photo">${icon('right')}</button>
+            <div class="sp-dots" id="spDots">${ph.map((p, k) => `<i class="${k ? '' : 'on'}"></i>`).join('')}</div></div>`; })()}
         <div class="sp-body">
           <h1 class="sp-name">${esc(it.name)}</h1>
           ${it.group ? `<div class="small">${esc(it.group)}${it.sci ? ` &middot; <i>${esc(it.sci)}</i>` : ''}</div>` : ''}
@@ -748,7 +757,15 @@
     const ph = allPhotos(it), credit = k => { const p = ph[k]; const el = $('spCredit'); if (!el) return; el.innerHTML = p && p.credit ? `Photo${ph.length > 1 ? ` ${k + 1} of ${ph.length}` : ''}: ${esc(p.credit)}${p.license && p.license !== 'AGA' ? ` (${esc(p.license)})` : ''}${p.src ? ` &middot; <a href="${esc(p.src)}" target="_blank" rel="noopener">source</a>` : ''}` : (ph.length > 1 ? `Photo ${k + 1} of ${ph.length}` : ''); };
     credit(0);
     const gal = $('spGal');
-    if (gal) gal.addEventListener('scroll', () => { const k = Math.round(gal.scrollLeft / gal.clientWidth); credit(k); $('spDots').querySelectorAll('i').forEach((d, j) => d.classList.toggle('on', j === k)); }, { passive: true });
+    if (gal) {
+      const at = () => Math.round(gal.scrollLeft / gal.clientWidth);
+      const to = k => gal.scrollTo({ left: Math.max(0, Math.min(ph.length - 1, k)) * gal.clientWidth, behavior: 'smooth' });
+      gal.addEventListener('scroll', () => { const k = at(); credit(k); $('spDots').querySelectorAll('i').forEach((d, j) => d.classList.toggle('on', j === k));
+        $('galPrev').hidden = k === 0; $('galNext').hidden = k >= ph.length - 1; }, { passive: true });
+      $('galPrev').addEventListener('click', () => to(at() - 1));
+      $('galNext').addEventListener('click', () => to(at() + 1));
+      $('spDots').querySelectorAll('i').forEach((d, j) => d.addEventListener('click', () => to(j)));
+    }
     $('sawIt').addEventListener('click', () => logSighting({ name: it.name, sub: subj.id, subTitle: subj.title, mod: mod.id, id: it.id, photo: it.photo }, settings.camp || 'Kwapa',
       () => { const sb = $('sawIt'); if (sb) { sb.innerHTML = icon('check') + ' Saved to your sightings'; sb.disabled = true; } }));
     keyHandler = e => {
@@ -877,6 +894,8 @@
       img.src = URL.createObjectURL(file);
     });
   }
+  // what a photo shows: listed in the gallery under the photo (same list as the AGA script)
+  const PHOTO_LABELS = ['Adult male', 'Adult female', 'Adult', 'Sub-adult', 'Juvenile', 'Young / baby', 'Breeding plumage', 'Non-breeding', 'In flight', 'Close-up', 'Habitat', 'Other'];
   function renderSharePhoto(mod, it) {
     const back = it ? `#/m/${mod.id}/sp/${it.id}` : '#/';
     chrome({ tab: 'home', back, title: 'Share a photo' });
@@ -888,6 +907,7 @@
         ${it ? '' : `<label>What is in the photo? (species name)<input name="species" required maxlength="80" placeholder="e.g. Red lechwe"></label>`}
         <label>Photo<input type="file" name="photo" accept="image/*" required id="pfile"></label>
         <img id="pprev" class="share-prev" alt="" hidden>
+        <label>What does it show? (optional)<select name="label"><option value="">Choose...</option>${PHOTO_LABELS.map(l => `<option>${l}</option>`).join('')}</select></label>
         <label>Where was it taken? (optional)<input name="where" maxlength="120" placeholder="e.g. Khwai, Moremi Game Reserve"></label>
         <label>First name(s)<input name="first" required maxlength="80" autocomplete="given-name" value="${esc(st.first || '')}"></label>
         <label>Surname<input name="surname" required maxlength="80" autocomplete="family-name" value="${esc(st.surname || '')}"></label>
@@ -913,7 +933,7 @@
       Object.assign(st, { first, surname }); if (idno) st.idno = idno; save(STUDENT_KEY, st);
       const btn = $('pbtn'); btn.disabled = true; btn.textContent = 'Sending...';
       const payload = { app: 'aga-study', type: 'photo', version: DATA.generated, device: deviceId(), first, surname, idno, species,
-        sci: it && it.sci || '', module: mod ? mod.id : '', itemId: it ? it.id : '', where: String(f.get('where') || '').trim(),
+        sci: it && it.sci || '', module: mod ? mod.id : '', itemId: it ? it.id : '', where: String(f.get('where') || '').trim(), label: String(f.get('label') || ''),
         consent: true, mime: 'image/jpeg', image: dataUrl.split(',')[1] };
       const res = await postProgress(payload);
       if (res === 'ok') {
@@ -1083,22 +1103,187 @@
     });
     return (speciesIndex = [...seen.values()].sort((a, b) => a.name.localeCompare(b.name)));
   }
+  // Anti-poaching / disturbance (the AGA script applies the same rules): rhino and pangolin locations are
+  // never recorded; a lion seen with cubs is recorded for AGA but never shown on the live map.
+  const NO_LOCATION = /rhino|pangolin/i, HIDE_WITH_YOUNG = /^lion$/i;
+  const nowTime = () => { const d = new Date(); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+  const whoKnown = st => st.first && st.surname && normIdno(st.idno).length >= 5;
+  const normIdno = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
   function logSighting(sp, camp, after) {
+    const st = load(STUDENT_KEY, {}), needWho = !whoKnown(st), noLoc = NO_LOCATION.test(sp.name);
     const s = sheet(`<div class="sight-form"><strong>${esc(sp.name)}</strong>
         <div class="seg" id="sCamp">${CAMPS.map(c => `<button data-c="${c}" aria-pressed="${c === camp}">${c}</button>`).join('')}</div>
-        <label>Date<input type="date" id="sDate" value="${today()}"></label>
+        <div class="loc-row" id="sLoc">${noLoc ? `${icon('lock')}<span>No location is recorded for ${esc(sp.name.toLowerCase())} (anti-poaching).</span>` : `${icon('pin')}<span>Finding your location...</span>`}</div>
+        <div class="two"><label>Date<input type="date" id="sDate" value="${today()}"></label><label>Time<input type="time" id="sTime" value="${nowTime()}"></label></div>
         <label>How many? (optional)<input type="number" id="sN" min="1" inputmode="numeric"></label>
+        <label class="check-row"><input type="checkbox" id="sYoung"> With young (cubs, calves, chicks)</label>
+        <div class="small" id="sYoungNote" hidden>${icon('lock')} A lion with cubs is kept off the live map. AGA staff still see it.</div>
         <label>Note (optional)<input id="sNote" maxlength="120" placeholder="e.g. at the waterhole, calling at dawn"></label>
+        ${needWho ? `<div class="who-box"><div class="small">Share it on the live map: fill this in once. Others see your first name and surname initial only.</div>
+          <div class="two"><label>First name<input id="sFirst" autocomplete="given-name" value="${esc(st.first || '')}"></label><label>Surname<input id="sSur" autocomplete="family-name" value="${esc(st.surname || '')}"></label></div>
+          <label>Omang / Passport number<input id="sId" autocomplete="off" value="${esc(st.idno || '')}"></label></div>` : ''}
         <div class="actions"><button class="btn ghost" id="sCancel">Cancel</button><button class="btn" id="sSave">${icon('check')} Save sighting</button></div></div>`);
-    let c = camp;
+    let c = camp, pos = null, locOff = false;
+    const locEl = s.querySelector('#sLoc');
+    const showLoc = () => {
+      if (noLoc) return;
+      if (locOff) { locEl.innerHTML = `${icon('pin')}<span>Saved without a map pin.</span><button class="linkish" id="sLocOn">Add location</button>`; s.querySelector('#sLocOn').addEventListener('click', () => { locOff = false; getLoc(); }); return; }
+      if (!pos) return;
+      locEl.classList.add('ok');
+      locEl.innerHTML = `${icon('pin')}<span>Location added (&plusmn;${Math.round(pos.acc)} m)</span><button class="linkish" id="sLocOff">Remove</button>`;
+      s.querySelector('#sLocOff').addEventListener('click', () => { locOff = true; locEl.classList.remove('ok'); showLoc(); });
+    };
+    const getLoc = () => {
+      if (noLoc) return;
+      if (!navigator.geolocation) { locEl.innerHTML = `${icon('pin')}<span>This phone can't share its location. The sighting is saved without a map pin.</span>`; return; }
+      locEl.innerHTML = `${icon('pin')}<span>Finding your location...</span>`;
+      navigator.geolocation.getCurrentPosition(p => { pos = { lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy }; showLoc(); },
+        () => { if (!locOff) locEl.innerHTML = `${icon('pin')}<span>Location is off. Allow location for the Pocket Guide to put this on the map.</span><button class="linkish" id="sLocRetry">Try again</button>`;
+          const r = s.querySelector('#sLocRetry'); if (r) r.addEventListener('click', getLoc); },
+        { enableHighAccuracy: true, timeout: 20000, maximumAge: 120000 });
+    };
+    getLoc();
     s.querySelectorAll('#sCamp button').forEach(b => b.addEventListener('click', () => { c = b.dataset.c; s.querySelectorAll('#sCamp button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); }));
+    s.querySelector('#sYoung').addEventListener('change', e => { s.querySelector('#sYoungNote').hidden = !(e.target.checked && HIDE_WITH_YOUNG.test(sp.name)); });
     s.querySelector('#sCancel').addEventListener('click', () => s.remove());
     s.querySelector('#sSave').addEventListener('click', () => {
-      sightings.push({ k: Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name: sp.name, sub: sp.subTitle, mod: sp.mod, id: sp.id, camp: c,
-        date: s.querySelector('#sDate').value || today(), n: +s.querySelector('#sN').value || 0, note: s.querySelector('#sNote').value.trim().slice(0, 120), sent: false });
+      if (needWho) {
+        const first = s.querySelector('#sFirst').value.trim(), surname = s.querySelector('#sSur').value.trim(), idno = s.querySelector('#sId').value.trim();
+        if (first || surname || idno) {
+          if (!first || !surname || normIdno(idno).length < 5) { alert('Please fill in your first name, surname and Omang / passport number, or leave all three empty to keep this sighting on your phone only.'); return; }
+          Object.assign(st, { first, surname, idno }); save(STUDENT_KEY, st);
+        }
+      }
+      const loc = !noLoc && !locOff && pos ? { lat: Math.round(pos.lat * 1e5) / 1e5, lng: Math.round(pos.lng * 1e5) / 1e5, acc: Math.round(pos.acc) } : {};
+      const x = Object.assign({ k: Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name: sp.name, sub: sp.subTitle, mod: sp.mod, id: sp.id, camp: c,
+        date: s.querySelector('#sDate').value || today(), time: s.querySelector('#sTime').value || '', n: +s.querySelector('#sN').value || 0,
+        young: s.querySelector('#sYoung').checked, note: s.querySelector('#sNote').value.trim().slice(0, 120), sent: false }, loc);
+      sightings.push(x);
       saveSightings(); settings.camp = c; save(SETTINGS_KEY, settings);
       s.remove(); if (after) after();
+      sendSightings();
     });
+  }
+  // Sightings go to AGA the moment they are saved (they show on the live map); with no signal they wait and are retried.
+  const sightPayload = x => ({ k: x.k, camp: x.camp, date: x.date, time: x.time || '', name: x.name, sub: x.sub, n: x.n, note: x.note,
+    young: !!x.young, lat: x.lat, lng: x.lng, acc: x.acc });
+  let sendingSightings = false;
+  async function sendSightings() {
+    const st = load(STUDENT_KEY, {});
+    if (sendingSightings || !navigator.onLine || !whoKnown(st)) return;
+    sendingSightings = true;
+    try {
+      for (const x of sightings.filter(x => !x.sent).slice(0, 25)) {
+        const r = await postProgress({ app: 'aga-study', type: 'sighting', version: DATA.generated, device: deviceId(),
+          first: st.first, surname: st.surname, idno: st.idno, sighting: sightPayload(x) });
+        if (r === 'ok') { x.sent = true; x.live = true; saveSightings(); } else break;
+      }
+    } finally { sendingSightings = false; }
+    if (location.hash === '#/sightings' && !document.querySelector('.sheet')) renderSightings();
+  }
+  window.addEventListener('online', () => sendSightings());
+  setInterval(() => sendSightings(), 3 * 60 * 1000);
+  setTimeout(() => sendSightings(), 4000);
+
+  // ---------- live sightings: everyone's sightings of the last 14 days, on a map and in a feed ----------
+  const LIVE_KEY = 'aga-study-live-v1';
+  let leafletP = null, liveMap = null, liveTimer = null, liveLayer = 'sat';
+  function loadLeaflet() {
+    if (window.L) return Promise.resolve();
+    if (!leafletP) leafletP = new Promise((res, rej) => {
+      const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = 'media/vendor/leaflet/leaflet.css'; document.head.appendChild(css);
+      const js = document.createElement('script'); js.src = 'media/vendor/leaflet/leaflet.js'; js.onload = res; js.onerror = () => { leafletP = null; rej(new Error('map')); };
+      document.head.appendChild(js);
+    });
+    return leafletP;
+  }
+  const SUB_COLOUR = { Birds: '#c06a1a', Mammals: '#6e1e10', Reptiles: '#4d7c3a', Amphibians: '#2b7a78', Arthropods: '#8a5a9e', Plants: '#3f8f4f' };
+  const subColour = s => SUB_COLOUR[s] || '#54463d';
+  function ago(ts) {
+    const m = Math.round((Date.now() - ts) / 60000);
+    if (m < 1) return 'just now'; if (m < 60) return `${m} min ago`;
+    const h = Math.round(m / 60); if (h < 24) return `${h} h ago`;
+    const d = Math.round(h / 24); return d === 1 ? 'yesterday' : `${d} days ago`;
+  }
+  function renderLive() {
+    chrome({ tab: 'sightings' });
+    const f = { camp: settings.liveCamp || 'All', sub: '' };
+    show(`<h1>Sightings</h1>
+      <div class="seg wide" id="sView"><button data-v="mine" aria-pressed="false">My sightings</button><button data-v="live" aria-pressed="true"><span class="live-dot"></span> Live</button></div>
+      <div class="live-head"><div><strong>What students are seeing</strong><span class="small" id="lvMeta">Last 14 days</span></div><button class="icon-btn ghost" id="lvRefresh" aria-label="Refresh">${icon('refresh')}</button></div>
+      <div class="seg wide" id="lvCamp">${['All'].concat(CAMPS).map(c => `<button data-c="${c}" aria-pressed="${c === f.camp}">${c}</button>`).join('')}</div>
+      <div class="chips" id="lvSubs"></div>
+      <div class="live-map card" id="lvMapWrap"><div id="lvMap"></div><div class="map-switch"><button data-l="sat">Satellite</button><button data-l="map">Map</button></div></div>
+      <div id="lvFeed"><p class="empty">Loading sightings...</p></div>
+      <p class="small" style="margin:14px 4px">${icon('lock')} Rhino and pangolin locations are never recorded, and a lion with cubs stays off the map.</p>`);
+    view.querySelector('#sView [data-v="mine"]').addEventListener('click', () => go('#/sightings'));
+    let data = load(LIVE_KEY, null);
+    const draw = () => {
+      if (!data) return;
+      const all = data.sightings || [];
+      const inCamp = all.filter(x => f.camp === 'All' || x.camp === f.camp);
+      const subs = [...new Set(inCamp.map(x => x.sub).filter(Boolean))].sort();
+      $('lvSubs').innerHTML = `<button class="chip ${f.sub ? '' : 'on'}" data-s="">All (${inCamp.length})</button>` +
+        subs.map(s => `<button class="chip ${f.sub === s ? 'on' : ''}" data-s="${esc(s)}"><i style="background:${subColour(s)}"></i>${esc(s)} (${inCamp.filter(x => x.sub === s).length})</button>`).join('');
+      $('lvSubs').querySelectorAll('[data-s]').forEach(b => b.addEventListener('click', () => { f.sub = b.dataset.s; draw(); }));
+      const list = inCamp.filter(x => !f.sub || x.sub === f.sub);
+      $('lvMeta').textContent = `Last 14 days · updated ${ago(data.at)}${navigator.onLine ? '' : ' · offline'}`;
+      const photoOf = name => (allSpecies().find(s => s.name === name) || {}).photo || '';
+      const linkOf = name => { const s = allSpecies().find(x => x.name === name); return s ? `#/m/${s.mod}/sp/${s.id}` : ''; };
+      // feed, grouped by day
+      let lastDay = '';
+      $('lvFeed').innerHTML = list.length ? `<div class="card sight-list live-feed">${list.slice(0, 150).map((x, k) => {
+        const day = x.date === today() ? 'Today' : x.date;
+        const head = day !== lastDay ? `<div class="feed-day">${esc(day)}</div>` : ''; lastDay = day;
+        const ph = photoOf(x.name);
+        return `${head}<button class="sight-row live-row" data-k="${k}">${ph ? `<img src="${esc(ph)}" alt="">` : `<span class="dot" style="background:${subColour(x.sub)}"></span>`}
+          <span><span><b>${esc(x.name)}</b>${x.n > 1 ? ` <span class="small">&times;${x.n}</span>` : ''}${x.young ? ' <span class="small">· with young</span>' : ''}</span>
+          <span class="small">${esc(x.who)} · ${esc(x.camp)}${x.time ? ' · ' + esc(x.time) : ''}${x.note ? ' · ' + esc(x.note) : ''}</span></span>
+          <span class="small live-when">${x.lat != null ? icon('pin') : x.hidden ? icon('lock') : ''}${esc(ago(x.ts))}</span></button>`;
+      }).join('')}</div>` : `<p class="empty">No sightings ${f.camp === 'All' ? '' : 'at ' + esc(f.camp) + ' '}in the last 14 days yet. Log one from the My sightings tab.</p>`;
+      // map
+      if (!window.L || !$('lvMap')) return;
+      if (liveMap) { liveMap.remove(); liveMap = null; }
+      liveMap = L.map('lvMap', { zoomControl: true, attributionControl: true });
+      liveMap.attributionControl.setPrefix('<a href="https://leafletjs.com" target="_blank" rel="noopener">Leaflet</a>');
+      const tiles = liveLayer === 'sat'
+        ? L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 18, attribution: 'Imagery &copy; Esri' })
+        : L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '&copy; OpenStreetMap contributors' });
+      tiles.addTo(liveMap);
+      view.querySelectorAll('.map-switch button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.l === liveLayer)));
+      const pts = [], markers = {};
+      list.forEach((x, k) => {
+        if (x.lat == null || x.lng == null) return;
+        const ph = photoOf(x.name), href = linkOf(x.name);
+        const m = L.circleMarker([x.lat, x.lng], { radius: 8, color: '#fff', weight: 2, fillColor: subColour(x.sub), fillOpacity: .95 }).addTo(liveMap)
+          .bindPopup(`<div class="pop">${ph ? `<img src="${esc(ph)}" alt="">` : ''}<b>${esc(x.name)}</b>${x.n > 1 ? ' &times;' + x.n : ''}<br><span>${esc(x.who)} · ${esc(x.date)}${x.time ? ' ' + esc(x.time) : ''}</span>${x.note ? `<br><span>${esc(x.note)}</span>` : ''}${href ? `<br><a href="${href}">About the ${esc(x.name.toLowerCase())}</a>` : ''}</div>`);
+        markers[k] = m; pts.push([x.lat, x.lng]);
+      });
+      if (pts.length) liveMap.fitBounds(pts, { padding: [28, 28], maxZoom: 14 }); else liveMap.setView([-20.3, 23.6], 6); // northern Botswana
+      $('lvFeed').querySelectorAll('[data-k]').forEach(b => b.addEventListener('click', () => {
+        const m = markers[+b.dataset.k];
+        if (m) { $('lvMapWrap').scrollIntoView({ behavior: 'smooth', block: 'center' }); liveMap.flyTo(m.getLatLng(), 15, { duration: .6 }); setTimeout(() => m.openPopup(), 650); }
+        else { const h = linkOf(list[+b.dataset.k].name); if (h) go(h); }
+      }));
+    };
+    view.querySelectorAll('#lvCamp button').forEach(b => b.addEventListener('click', () => {
+      f.camp = b.dataset.c; settings.liveCamp = f.camp; save(SETTINGS_KEY, settings);
+      view.querySelectorAll('#lvCamp button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); f.sub = ''; draw();
+    }));
+    view.querySelectorAll('.map-switch button').forEach(b => b.addEventListener('click', () => { liveLayer = b.dataset.l; draw(); }));
+    const fetchLive = async () => {
+      if (!navigator.onLine) { if (!data) $('lvFeed').innerHTML = '<p class="empty">Live sightings need signal. They will load when you are back online.</p>'; return; }
+      try {
+        const j = await (await fetch(PROGRESS_URL + '?action=live', { cache: 'no-store' })).json();
+        if (j && j.ok) { data = { sightings: j.sightings, at: Date.now() }; save(LIVE_KEY, data); }
+      } catch (e) { if (!data) $('lvFeed').innerHTML = '<p class="empty">Could not load live sightings. Check your signal and tap refresh.</p>'; }
+      if (location.hash === '#/sightings/live') draw();
+    };
+    $('lvRefresh').addEventListener('click', () => { sendSightings(); fetchLive(); });
+    loadLeaflet().then(draw).catch(() => { const w = $('lvMapWrap'); if (w) w.hidden = true; });
+    draw(); fetchLive();
+    clearInterval(liveTimer);
+    liveTimer = setInterval(() => { if (location.hash === '#/sightings/live') fetchLive(); else clearInterval(liveTimer); }, 60000);
   }
   function renderSightings() {
     chrome({ tab: 'sightings' });
@@ -1111,15 +1296,20 @@
     const lifers = new Set(sightings.map(x => x.name)).size;
     const list = Object.entries(groups).sort().map(([sub, es]) => `<div class="section-title">${esc(sub)} <span class="sec-sub">${es.length}</span></div>
       <div class="card sight-list">${es.sort((a, b) => a.x.name.localeCompare(b.x.name)).map(e => `<a class="sight-row" href="#/m/${esc(e.x.mod)}/sp/${esc(e.x.id)}"><span>${esc(e.x.name)}</span><span class="small">${e.count > 1 ? e.count + ' times · ' : ''}${esc(e.last)}</span></a>`).join('')}</div>`).join('');
-    const recent = mine.slice(-5).reverse().map(x => `<div class="sight-row"><span>${esc(x.name)}${x.n ? ` (${x.n})` : ''}${x.note ? `<span class="small"> - ${esc(x.note)}</span>` : ''}</span><span class="small">${esc(x.date)} <button class="linkish" data-del="${x.k}" aria-label="Delete">${icon('x')}</button></span></div>`).join('');
+    const recent = mine.slice(-5).reverse().map(x => `<div class="sight-row"><span>${esc(x.name)}${x.n ? ` (${x.n})` : ''}${x.note ? `<span class="small"> - ${esc(x.note)}</span>` : ''}</span><span class="small">${x.lat != null ? `<span title="On the map">${icon('pin')}</span>` : ''}${x.sent ? '' : '<span title="Waiting for signal">&#9203;</span> '}${esc(x.date)} <button class="linkish" data-del="${x.k}" aria-label="Delete">${icon('x')}</button></span></div>`).join('');
+    const waiting = sightings.filter(x => !x.sent).length, known = whoKnown(load(STUDENT_KEY, {}));
     show(`<h1>Sightings</h1>
+      <div class="seg wide" id="sView" style="margin-bottom:10px"><button data-v="mine" aria-pressed="true">My sightings</button><button data-v="live" aria-pressed="false"><span class="live-dot"></span> Live</button></div>
       <div class="seg wide" id="campSeg">${CAMPS.map(c => `<button data-c="${c}" aria-pressed="${c === camp}">${c}</button>`).join('')}</div>
       <div class="stat-grid" style="margin:14px 0"><div class="card stat"><b>${bySp.size}</b><span>species at ${esc(camp)}</span></div><div class="card stat"><b>${mine.length}</b><span>sightings here</span></div><div class="card stat"><b>${lifers}</b><span>species in total</span></div></div>
       <div class="search-wrap">${icon('search')}<input class="search" id="sq" type="search" placeholder="Add a sighting: type a name" autocomplete="off"></div>
       <div class="card sight-list" id="sres" hidden></div>
       ${recent ? `<div class="section-title">Latest at ${esc(camp)}</div><div class="card sight-list">${recent}</div>` : `<p class="small" style="margin:12px 4px">No sightings at ${esc(camp)} yet. Type a bird, mammal, reptile, frog, insect or plant above to log one.</p>`}
       ${list}
-      <p class="small" style="margin:14px 4px">Your sightings are sent to AGA with your progress (<a href="#/submit">Submit my progress</a>).</p>`);
+      <p class="small" style="margin:14px 4px">${known
+        ? `Your sightings go to AGA and the live map as soon as you have signal${waiting ? ` (${waiting} waiting for signal)` : ''}. The pin is where your phone was when you saved it.`
+        : `Your sightings stay on this phone until you add your name: log a sighting and fill in your details, or use <a href="#/submit">Submit my progress</a>.`}</p>`);
+    view.querySelector('#sView [data-v="live"]').addEventListener('click', () => go('#/sightings/live'));
     view.querySelectorAll('#campSeg button').forEach(b => b.addEventListener('click', () => { settings.camp = b.dataset.c; save(SETTINGS_KEY, settings); renderSightings(); }));
     view.querySelectorAll('[data-del]').forEach(b => b.addEventListener('click', () => { if (confirm('Delete this sighting?')) { sightings = sightings.filter(x => x.k !== b.dataset.del); saveSightings(); renderSightings(); } }));
     const res = $('sres');
@@ -1281,7 +1471,7 @@
       const payload = Object.assign({ app: 'aga-study', version: DATA.generated, device: deviceId(), first, surname, idno, sentAt: Date.now(),
         session: { answers: session.answers, correct: session.correct, since: session.since } }, progressSummary());
       const newSightings = sightings.filter(x => !x.sent).slice(0, 300), exState = load(EXAMS_KEY, { choice: {}, history: [] }), newExams = exState.history.filter(x => !x.sent);
-      payload.sightings = newSightings.map(x => ({ camp: x.camp, date: x.date, name: x.name, sub: x.sub, n: x.n, note: x.note }));
+      payload.sightings = newSightings.map(sightPayload);
       payload.exams = newExams.map(x => ({ date: x.date, n: x.n, score: x.score, secs: x.secs, timeUp: !!x.timeUp, by: x.by }));
       const res = await postProgress(payload);
       if (res === 'ok' || res === 'offline') {

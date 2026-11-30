@@ -43,9 +43,9 @@ const FFMPEG = (() => {
     fs.writeFileSync(tmp, Buffer.from(j.b64, 'base64'));
     execFileSync(FFMPEG, ['-y', '-loglevel', 'error', '-i', tmp, '-vf', "scale='min(900,iw)':-2", '-q:v', '5', path.join(ROOT, 'app', file)]);
     fs.unlinkSync(tmp);
-    const entry = { photo: file, credit: `${p.credit} (AGA)`, license: 'AGA', fileId: p.fileId };
+    const entry = { photo: file, credit: `${p.credit} (AGA)`, license: 'AGA', fileId: p.fileId, label: p.label || '' };
     if (p.main) ov[name] = entry; // "Approved (main photo)": replaces the species' main photo
-    else gal[name] = (gal[name] || []).concat(entry).slice(-2); // "Approved": added to the gallery (main + up to 2 more; the oldest extra drops off)
+    else gal[name] = (gal[name] || []).concat(entry).slice(-4); // "Approved": added to the gallery (main + up to 4 more; the oldest extra drops off)
     added++;
     console.log(`  ${name}: photo by ${p.credit}${p.main ? ' (main photo)' : ' (added to gallery)'}`);
   }

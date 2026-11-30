@@ -330,14 +330,14 @@ for (const [g, title] of Object.entries(PHOTO_GROUPS)) {
     console.log(`Bird levels: Beginner ${beginner.length}, Intermediate ${intermediate.length}, Botswana ${botswana.length}`);
   }
 }
-// Extra photos (up to 2 more per species, shown as a swipeable gallery): data/photo-gallery.json
+// Extra photos (up to 4 more per species, so 5 in all, shown as a swipeable gallery; "label" = Adult male, Sub-adult...): data/photo-gallery.json
 //   { "<species name>": [ { "photo": "media/user/...jpg", "credit": "Name Surname (AGA)", "license": "AGA", "fileId": "..." } ] }
 {
   const gf = path.join(ROOT, 'data', 'photo-gallery.json');
   const gal = fs.existsSync(gf) ? JSON.parse(fs.readFileSync(gf, 'utf8').replace(/^﻿/, '')) : {};
   appData.modules.forEach(m => m.items.forEach(i => {
-    const extra = (gal[i.name] || []).filter(x => x.photo && fs.existsSync(path.join(ROOT, 'app', x.photo))).slice(-2);
-    if (extra.length && (i.photo || m.id !== 'calls')) i.photos = extra.map(x => ({ photo: x.photo, credit: x.credit, license: x.license || 'AGA', src: x.src || '' }));
+    const extra = (gal[i.name] || []).filter(x => x.photo && fs.existsSync(path.join(ROOT, 'app', x.photo))).slice(-4);
+    if (extra.length && (i.photo || m.id !== 'calls')) i.photos = extra.map(x => ({ photo: x.photo, credit: x.credit, license: x.license || 'AGA', src: x.src || '', label: x.label || '' }));
   }));
 }
 // Replacement photos (students' approved photos via tools/sync-photos.js, or any photo AGA wants to use instead).
@@ -347,7 +347,7 @@ for (const [g, title] of Object.entries(PHOTO_GROUPS)) {
   const ov = fs.existsSync(of) ? JSON.parse(fs.readFileSync(of, 'utf8').replace(/^﻿/, '')) : {};
   appData.modules.forEach(m => m.items.forEach(i => {
     const o = ov[i.name];
-    if (o && o.photo && fs.existsSync(path.join(ROOT, 'app', o.photo)) && (i.photo || m.id !== 'calls')) Object.assign(i, { photo: o.photo, credit: o.credit, license: o.license || 'AGA', src: o.src || '' });
+    if (o && o.photo && fs.existsSync(path.join(ROOT, 'app', o.photo)) && (i.photo || m.id !== 'calls')) Object.assign(i, { photo: o.photo, credit: o.credit, license: o.license || 'AGA', src: o.src || '', label: o.label || '' });
   }));
 }
 { // in the call library the FGASA flag and photo move from Tropical to Swamp Boubou
