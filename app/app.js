@@ -734,7 +734,8 @@
     const facts = info ? FACTS.filter(([f]) => info[f]).map(([f, l]) => `<div class="fact"><div class="fl">${label(f, l)}</div><div class="fv">${esc(info[f])}</div></div>`).join('') : '';
     show(`<div class="card species">
         ${(() => { const ph = allPhotos(it); if (!ph.length) return '';
-          const fig = (p, k) => `<figure class="sp-fig"><img class="sp-photo" src="${esc(p.photo)}" alt="${esc(it.name)}${p.label ? ' - ' + esc(p.label) : ''}"${k ? ' loading="lazy"' : ''}>${p.label ? `<figcaption>${esc(p.label)}</figcaption>` : ''}</figure>`;
+          // the whole photo always shows (portrait photos too); a blurred copy fills the sides
+          const fig = (p, k) => `<figure class="sp-fig" style="--bg:url('${esc(p.photo)}')"><img class="sp-photo" src="${esc(p.photo)}" alt="${esc(it.name)}${p.label ? ' - ' + esc(p.label) : ''}"${k ? ' loading="lazy"' : ''}>${p.label ? `<figcaption>${esc(p.label)}</figcaption>` : ''}</figure>`;
           if (ph.length === 1) return fig(ph[0], 0);
           return `<div class="sp-gal-wrap"><div class="sp-gallery" id="spGal">${ph.map(fig).join('')}</div>
             <button class="gal-btn prev" id="galPrev" aria-label="Previous photo" hidden>${icon('left')}</button><button class="gal-btn next" id="galNext" aria-label="Next photo">${icon('right')}</button>
