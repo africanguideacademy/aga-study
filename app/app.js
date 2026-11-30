@@ -1260,6 +1260,9 @@
         markers[k] = m; pts.push([x.lat, x.lng]);
       });
       if (pts.length) liveMap.fitBounds(pts, { padding: [28, 28], maxZoom: 14 }); else liveMap.setView([-20.3, 23.6], 6); // northern Botswana
+      // the page may still be settling when the map is made: measure again so every tile loads
+      const mapNow = liveMap;
+      [150, 600].forEach(ms => setTimeout(() => { if (liveMap === mapNow && document.body.contains(mapNow.getContainer())) mapNow.invalidateSize(); }, ms));
       $('lvFeed').querySelectorAll('[data-k]').forEach(b => b.addEventListener('click', () => {
         const m = markers[+b.dataset.k];
         if (m) { $('lvMapWrap').scrollIntoView({ behavior: 'smooth', block: 'center' }); liveMap.flyTo(m.getLatLng(), 15, { duration: .6 }); setTimeout(() => m.openPopup(), 650); }
