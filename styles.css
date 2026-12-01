@@ -99,9 +99,10 @@ body.focus .tabbar { display: none; }
 .hero p { margin: 0 0 14px; color: rgba(255,255,255,.88); }
 .hero .stat { font-size: 13px; color: rgba(255,255,255,.8); margin-top: 10px; }
 
-.hero.compact { min-height: 150px; padding: 18px; }
+.hero.compact { min-height: 170px; padding: 18px; aspect-ratio: 2 / 1; max-height: 340px; background-position: center 40%; }
 .hero.compact h1 { font-size: 26px; }
 .hero.compact p { margin: 0; }
+@media (max-width: 600px) { .hero.compact { aspect-ratio: 4 / 3; max-height: 300px; background-position: center 30%; } }
 .home-setting { margin-top: 14px; }
 
 /* home: module with its quiz types listed underneath */
