@@ -346,7 +346,7 @@
     chrome({ tab: 'home' });
     const fg = modById('birds-intermediate') || DATA.modules.find(m => m.items.some(i => i.photo));
     const wide = fg.items.filter(i => i.photo && i.wide);
-    const heroPhoto = shuffle(wide.length ? wide : fg.items.filter(i => i.photo))[0].photo;
+    const heroPhoto = homeBanner || shuffle(wide.length ? wide : fg.items.filter(i => i.photo))[0].photo;
     // big photo tiles for the media subjects (Birds, Amphibians); compact icon tiles for manual-only chapters
     const compactTiles = SUBJECTS.filter(s => s.compact && subjectMods(s).length).map(s => {
       const { d, n, pr } = subjectProgress(s);
@@ -1695,9 +1695,12 @@
     // Topic pictures chosen by AGA for the home page tiles
     SUBJECTS.forEach(s => { if (!subjBase.has(s)) subjBase.set(s, s.photo); s.photo = subjBase.get(s); });
     Object.entries(g.banners || {}).forEach(([id, v]) => { const s = SUBJECTS.find(x => x.id === id); if (s && v) s.photo = /^media\//.test(v) ? v : driveImg(v); });
+    // the home page banner, chosen by AGA in Student Profiles (Topic pictures → Pocket Guide home banner)
+    homeBanner = g.banners && g.banners.home ? (/^media\//.test(g.banners.home) ? g.banners.home : driveImg(g.banners.home)) : '';
     speciesIndex = null;
   }
   const subjBase = new Map();
+  let homeBanner = '';
   async function fetchGallery() {
     if (!navigator.onLine) return;
     try {
