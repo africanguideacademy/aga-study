@@ -102,7 +102,9 @@
   const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
   const modById = id => DATA.modules.find(m => m.id === id);
   // a species can have up to 5 photos (main + 4 in the gallery, e.g. male, female, sub-adult); quizzes and cards show a random one
-  const allPhotos = i => [{ photo: i.photo, credit: i.credit, license: i.license, src: i.src, label: i.label }].concat(i.photos || []).filter(p => p.photo);
+  // Photos approved since the last app update are loaded from Google Drive (https://...); with no signal they are skipped.
+  const allPhotos = i => [{ photo: i.photo, credit: i.credit, license: i.license, src: i.src, label: i.label }].concat(i.photos || [])
+    .filter(p => p.photo && (navigator.onLine || !/^https?:/.test(p.photo)));
   const pickPhoto = i => { const a = allPhotos(i); return a.length ? a[Math.floor(Math.random() * a.length)].photo : i.photo; };
   const pct = (a, b) => b ? Math.round(100 * a / b) : 0;
   const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
@@ -1590,8 +1592,53 @@
     if (rm) rm.addEventListener('click', () => { if (confirm('Remove all downloaded calls from this phone? You can download them again later.')) removeCalls(); });
   }
 
+  // ---------- live gallery: photos AGA approved since this app version (no app update needed) ----------
+  // The AGA script lists approved photos (?action=gallery); they are merged into the species here.
+  // The original (built-in) photo is kept: a newer "main" photo moves it into the gallery.
+  const GAL_KEY = 'aga-study-gallery-v1';
+  // drive.google.com/thumbnail works when loaded from another site (lh3.googleusercontent.com/d/ refuses it)
+  const driveImg = id => `https://drive.google.com/thumbnail?id=${encodeURIComponent(id)}&sz=w1200`;
+  const baseline = new Map();   // species item -> its built-in photos, so a re-merge always starts clean
+  function applyGallery(g) {
+    if (!g || !Array.isArray(g.photos)) return;
+    const byName = new Map();
+    DATA.modules.forEach(m => { if (!isQ(m)) m.items.forEach(i => { if (i.photo || m.id !== 'calls') (byName.get(i.name) || byName.set(i.name, []).get(i.name)).push(i); }); });
+    byName.forEach(items => items.forEach(i => { if (!baseline.has(i)) baseline.set(i, { photo: i.photo, credit: i.credit, license: i.license, src: i.src, label: i.label, photos: i.photos }); }));
+    const has = (i, id) => [i.photo].concat((i.photos || []).map(p => p.photo)).some(p => p && (p.includes(id.slice(0, 8)) || p.includes(id)));
+    const list = g.photos.slice().sort((a, b) => a.at - b.at);
+    byName.forEach((items, name) => {
+      const mine = list.filter(p => p.species === name); if (!mine.length) return;
+      items.forEach(i => {
+        const b = baseline.get(i);
+        Object.assign(i, { photo: b.photo, credit: b.credit, license: b.license, src: b.src, label: b.label, photos: b.photos ? b.photos.map(x => Object.assign({}, x)) : undefined });
+        const mains = mine.filter(p => p.main), newest = mains[mains.length - 1];
+        // labels changed on the sheet also apply to photos already in the app
+        mine.forEach(p => { if (i.photo && i.photo.includes(p.id.slice(0, 8))) i.label = p.label || i.label; (i.photos || []).forEach(x => { if (x.photo.includes(p.id.slice(0, 8))) x.label = p.label || x.label; }); });
+        if (newest && !(i.photo && i.photo.includes(newest.id.slice(0, 8)))) {
+          if (i.photo) i.photos = [{ photo: i.photo, credit: i.credit, license: i.license, src: i.src, label: i.label }].concat(i.photos || []);
+          Object.assign(i, { photo: driveImg(newest.id), credit: newest.credit, license: 'AGA', src: '', label: newest.label });
+        }
+        mine.filter(p => p !== newest && !has(i, p.id)).forEach(p => { (i.photos = i.photos || []).push({ photo: driveImg(p.id), credit: p.credit, license: 'AGA', src: '', label: p.label }); });
+        if (i.photos && i.photos.length > 4) i.photos = i.photos.slice(-4);
+      });
+    });
+    speciesIndex = null;
+  }
+  async function fetchGallery() {
+    if (!navigator.onLine) return;
+    try {
+      const j = await (await fetch(PROGRESS_URL + '?action=gallery', { cache: 'no-store' })).json();
+      if (!j || !j.ok) return;
+      const before = JSON.stringify(load(GAL_KEY, null) && load(GAL_KEY, null).photos);
+      save(GAL_KEY, j); applyGallery(j);
+      if (JSON.stringify(j.photos) !== before && /^#\/m\/[^/]+\/(sp|browse)/.test(location.hash) && !document.querySelector('.sheet')) route();
+    } catch (e) { /* keep the saved list */ }
+  }
+  applyGallery(load(GAL_KEY, null));
+
   updateNet();
   route();
+  fetchGallery();
   flushQueue();
   // Once we know what is saved on this device, refresh the screen (counts, offline-only calls).
   refreshCached().then(() => { if (!downloading && !inFocus()) route(); });
