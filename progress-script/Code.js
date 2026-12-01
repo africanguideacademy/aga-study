@@ -194,7 +194,8 @@ function recordExtras_(ss, d, now, idRaw, surname, first, studentId) {
 // (or Rejected). Approved photos are pulled into the app by tools/sync-photos.js.
 // ============================================================
 const PHOTO_HEAD = ['Submitted', 'Species', 'Scientific name', 'App list', 'Item ID', 'First names', 'Surname', 'Omang / Passport',
-  'Student ID (registry)', 'Where taken', 'Photo', 'File ID', 'Status', 'Notes', 'Label', 'Alerted'];
+  'Student ID (registry)', 'Where taken', 'Photo', 'File ID', 'Status', 'Notes', 'Label', 'Alerted', 'Shared'];
+// Shared = the approved photo's Drive file is "anyone with the link can view", so the app can show it straight away.
 // Label = what the photo shows (Male, Female, Sub-adult...), shown under the photo in the app.
 // Alerted = when the alert email went out (set by the AGA Public API, PocketGuide.js).
 const PHOTO_COL = { species: 2, sci: 3, module: 4, item: 5, first: 6, surname: 7, fileId: 12, status: 13, label: 15 };
@@ -248,7 +249,7 @@ function savePhoto_(d) {
     file.setDescription(`Pocket Guide photo of ${species} by ${first} ${surname}. Where: ${clean_(d.where, 120)}`);
     photoSheet_().appendRow([new Date(), species, clean_(d.sci, 80), clean_(d.module, 40), clean_(d.itemId, 80), first, surname, idRaw,
       idNorm ? lookupStudentId_(idNorm) : '', clean_(d.where, 120), file.getUrl(), file.getId(), 'Pending', '',
-      PHOTO_LABELS.indexOf(d.label) >= 0 ? d.label : '', '']);
+      PHOTO_LABELS.indexOf(d.label) >= 0 ? d.label : '', '', '']);
   } finally {
     lock.releaseLock();
   }
@@ -261,14 +262,42 @@ function approvedPhotos_() {
   const sh = photoSheet_();
   if (sh.getLastRow() < 2) return [];
   return sh.getRange(2, 1, sh.getLastRow() - 1, PHOTO_HEAD.length).getValues()
-    .filter(r => /^Approved/.test(String(r[PHOTO_COL.status - 1]).trim()) && r[PHOTO_COL.fileId - 1])
+    .filter(r => /^Approved/.test(String(r[PHOTO_COL.status - 1]).trim()) && r[PHOTO_COL.fileId - 1] && !isTestPhoto_(r))
     .map(r => ({ fileId: String(r[PHOTO_COL.fileId - 1]), species: String(r[PHOTO_COL.species - 1]), sci: String(r[PHOTO_COL.sci - 1]),
       module: String(r[PHOTO_COL.module - 1]), itemId: String(r[PHOTO_COL.item - 1]),
       credit: `${r[PHOTO_COL.first - 1]} ${r[PHOTO_COL.surname - 1]}`.trim(), submitted: r[0], main: /main/i.test(String(r[PHOTO_COL.status - 1])),
       label: String(r[PHOTO_COL.label - 1] || '') }));
 }
+// Test uploads (name or Omang containing TEST) never reach the app, even if approved by mistake
+function isTestPhoto_(r) {
+  return /(^|\s)test(\s|$)/i.test(`${r[PHOTO_COL.first - 1]} ${r[PHOTO_COL.surname - 1]}`) || /^TEST/i.test(normId_(r[7]));
+}
+// GET ?action=gallery -> approved photos for the app to show straight away (no app update needed).
+// Each approved file is made "anyone with the link can view" once (column Shared), so phones can load it.
+function liveGallery_() {
+  const cache = CacheService.getScriptCache(), hit = cache.get('gallery');
+  if (hit) return JSON.parse(hit);
+  const sh = photoSheet_(), sharedCol = PHOTO_HEAD.indexOf('Shared') + 1, out = [];
+  if (sh.getLastRow() > 1) {
+    const rows = sh.getRange(2, 1, sh.getLastRow() - 1, PHOTO_HEAD.length).getValues();
+    rows.forEach((r, i) => {
+      const id = String(r[PHOTO_COL.fileId - 1] || ''), st = String(r[PHOTO_COL.status - 1]).trim();
+      if (!id || !/^Approved/.test(st) || isTestPhoto_(r)) return;
+      if (r[sharedCol - 1] !== 'Yes') {
+        try { DriveApp.getFileById(id).setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); sh.getRange(i + 2, sharedCol).setValue('Yes'); }
+        catch (e) { return; }   // not shareable: leave it for tools/sync-photos.js
+      }
+      out.push({ id, species: String(r[PHOTO_COL.species - 1]), main: /main/i.test(st), label: String(r[PHOTO_COL.label - 1] || ''),
+        credit: `${String(r[PHOTO_COL.first - 1]).trim()} ${String(r[PHOTO_COL.surname - 1]).trim()} (AGA)`, at: r[0] instanceof Date ? r[0].getTime() : 0 });
+    });
+  }
+  const res = { ok: true, photos: out, at: Date.now() };
+  cache.put('gallery', JSON.stringify(res), 120);
+  return res;
+}
 function doGet(e) {
   const p = (e && e.parameter) || {};
+  if (p.action === 'gallery') return out_(liveGallery_());
   if (p.action === 'photos') return out_({ ok: true, photos: approvedPhotos_() });
   if (p.action === 'live') return out_(liveSightings_());
   if (p.action === 'photo' && p.id) {
