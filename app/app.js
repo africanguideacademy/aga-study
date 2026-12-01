@@ -1167,6 +1167,62 @@
       sendSightings();
     });
   }
+  // ---------- export: the student's sightings list as a PDF (print), a spreadsheet (CSV) or a shared summary ----------
+  function exportSheet(camp) {
+    const s = sheet(`<div class="sight-form"><strong>Export my sightings</strong>
+        <label>Which camp<div class="seg wide" id="eCamp">${['All camps'].concat(CAMPS).map(c => `<button data-c="${c}" aria-pressed="${c === camp}">${c}</button>`).join('')}</div></label>
+        <label>Period<div class="seg wide" id="ePer">${[['all', 'All time'], ['30', 'Last 30 days'], ['year', 'This year']].map(([k, l]) => `<button data-p="${k}" aria-pressed="${k === 'all'}">${l}</button>`).join('')}</div></label>
+        <div class="ex-btns">
+          <button class="btn" id="ePdf">${icon('book')} Save as PDF</button>
+          <button class="btn ghost" id="eCsv">${icon('download')} Spreadsheet (CSV)</button>
+          <button class="btn ghost" id="eShare">${icon('check')} Share my list</button></div>
+        <p class="small" style="margin:0">PDF: choose "Save as PDF" as the printer. The spreadsheet opens in Excel or Google Sheets.</p>
+        <div class="actions"><button class="btn ghost" id="eClose">Close</button></div></div>`);
+    let c = camp, per = 'all';
+    s.querySelectorAll('#eCamp button').forEach(b => b.addEventListener('click', () => { c = b.dataset.c; s.querySelectorAll('#eCamp button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); }));
+    s.querySelectorAll('#ePer button').forEach(b => b.addEventListener('click', () => { per = b.dataset.p; s.querySelectorAll('#ePer button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); }));
+    s.querySelector('#eClose').addEventListener('click', () => s.remove());
+    const pick = () => {
+      const from = per === '30' ? new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10) : per === 'year' ? new Date().getFullYear() + '-01-01' : '';
+      const list = sightings.filter(x => (c === 'All camps' || x.camp === c) && (!from || x.date >= from)).sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || '')));
+      return { list, label: `${c === 'All camps' ? 'All camps' : c}${per === '30' ? ' · last 30 days' : per === 'year' ? ' · ' + new Date().getFullYear() : ''}` };
+    };
+    const none = () => { alert('No sightings for that camp and period.'); };
+    s.querySelector('#ePdf').addEventListener('click', () => { const p = pick(); if (!p.list.length) return none(); s.remove(); printSightings(p.list, p.label); });
+    s.querySelector('#eCsv').addEventListener('click', () => {
+      const p = pick(); if (!p.list.length) return none();
+      const q = v => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`;
+      const rows = [['Date', 'Time', 'Species', 'Group', 'Camp', 'How many', 'With young', 'Note', 'Latitude', 'Longitude']]
+        .concat(p.list.map(x => [x.date, x.time || '', x.name, x.sub, x.camp, x.n || '', x.young ? 'Yes' : '', x.note || '', x.lat != null ? x.lat : '', x.lng != null ? x.lng : '']));
+      const blob = new Blob(['﻿' + rows.map(r => r.map(q).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `My sightings - ${p.label.replace(/[^\w -]/g, '')}.csv`;
+      document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+    });
+    s.querySelector('#eShare').addEventListener('click', async () => {
+      const p = pick(); if (!p.list.length) return none();
+      const sp = [...new Set(p.list.map(x => x.name))];
+      const text = `I've logged ${sp.length} species (${p.list.length} sightings) at ${p.label} with the African Guide Academy Pocket Guide: ${sp.slice(0, 12).join(', ')}${sp.length > 12 ? ' and more' : ''}.`;
+      try { if (navigator.share) await navigator.share({ title: 'My sightings', text, url: 'https://www.guidetrainingcourses.com' }); else { await navigator.clipboard.writeText(text); alert('Copied. Paste it into WhatsApp, Facebook or Instagram.'); } } catch (e) { /* cancelled */ }
+    });
+  }
+  // Printable species list (grouped by subject) in its own print area; the rest of the app is hidden while printing
+  function printSightings(list, label) {
+    const st = load(STUDENT_KEY, {}), by = new Map();
+    list.forEach(x => { const e = by.get(x.name) || { x, n: 0, max: 0, first: x.date, last: x.date, camps: new Set() }; e.n++; e.max = Math.max(e.max, x.n || 0); if (x.date < e.first) e.first = x.date; if (x.date > e.last) e.last = x.date; e.camps.add(x.camp); by.set(x.name, e); });
+    const groups = {}; [...by.values()].forEach(e => (groups[e.x.sub] = groups[e.x.sub] || []).push(e));
+    const fmt = d => { const t = new Date(d + 'T00:00:00'); return isNaN(t) ? d : t.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }); };
+    let pa = $('printArea'); if (!pa) { pa = document.createElement('div'); pa.id = 'printArea'; document.body.appendChild(pa); }
+    pa.innerHTML = `<div class="pr-head"><img src="brand/logo-colour.png" alt="African Guide Academy"><div><h1>Sightings list</h1>
+        <p>${esc([st.first, st.surname].filter(Boolean).join(' ') || 'My sightings')} · ${esc(label)} · ${fmt(list[0].date)} – ${fmt(list[list.length - 1].date)}</p></div></div>
+      <div class="pr-stats"><div><b>${by.size}</b>species</div><div><b>${list.length}</b>sightings</div><div><b>${Object.keys(groups).length}</b>groups</div></div>
+      ${Object.keys(groups).sort().map(g => `<h2>${esc(g)} <span>${groups[g].length}</span></h2><table><thead><tr><th>Species</th><th>Times seen</th><th>Most at once</th><th>First seen</th><th>Last seen</th><th>Camp</th></tr></thead><tbody>
+        ${groups[g].sort((a, b) => a.x.name.localeCompare(b.x.name)).map(e => `<tr><td>${esc(e.x.name)}</td><td>${e.n}</td><td>${e.max || ''}</td><td>${fmt(e.first)}</td><td>${fmt(e.last)}</td><td>${esc([...e.camps].join(', '))}</td></tr>`).join('')}</tbody></table>`).join('')}
+      <p class="pr-foot">Logged with the African Guide Academy Pocket Guide · guidetrainingcourses.com</p>`;
+    document.body.classList.add('printing');
+    const done = () => { document.body.classList.remove('printing'); window.removeEventListener('afterprint', done); };
+    window.addEventListener('afterprint', done);
+    setTimeout(() => window.print(), 150);
+  }
   // Sightings go to AGA the moment they are saved (they show on the live map); with no signal they wait and are retried.
   const sightPayload = x => ({ k: x.k, camp: x.camp, date: x.date, time: x.time || '', name: x.name, sub: x.sub, n: x.n, note: x.note,
     young: !!x.young, lat: x.lat, lng: x.lng, acc: x.acc });
@@ -1314,8 +1370,10 @@
       ${list}
       <p class="small" style="margin:14px 4px">${known
         ? `Your sightings go to AGA and the live map as soon as you have signal${waiting ? ` (${waiting} waiting for signal)` : ''}. The pin is where your phone was when you saved it.`
-        : `Your sightings stay on this phone until you add your name: log a sighting and fill in your details, or use <a href="#/submit">Submit my progress</a>.`}</p>`);
+        : `Your sightings stay on this phone until you add your name: log a sighting and fill in your details, or use <a href="#/submit">Submit my progress</a>.`}</p>
+      ${sightings.length ? `<button class="btn ghost block" id="sExport" style="margin-top:6px">${icon('download')} Export my list</button>` : ''}`);
     view.querySelector('#sView [data-v="live"]').addEventListener('click', () => go('#/sightings/live'));
+    const ex = $('sExport'); if (ex) ex.addEventListener('click', () => exportSheet(camp));
     view.querySelectorAll('#campSeg button').forEach(b => b.addEventListener('click', () => { settings.camp = b.dataset.c; save(SETTINGS_KEY, settings); renderSightings(); }));
     view.querySelectorAll('[data-del]').forEach(b => b.addEventListener('click', () => { if (confirm('Delete this sighting?')) { sightings = sightings.filter(x => x.k !== b.dataset.del); saveSightings(); renderSightings(); } }));
     const res = $('sres');
@@ -1622,16 +1680,33 @@
         if (i.photos && i.photos.length > 4) i.photos = i.photos.slice(-4);
       });
     });
+    // Photos AGA removed (built-in or approved): taken out; a removed main photo is replaced by the next one
+    const gone = (g.hidden || []).map(h => ({ sp: h.species, key: String(h.photo || '') })).filter(h => h.key);
+    if (gone.length) byName.forEach((items, name) => {
+      const mine = gone.filter(h => h.sp === name); if (!mine.length) return;
+      // a built-in photo is matched by its path; a Drive photo by its file id (built-in copies carry the id's first 8 characters)
+      const isGone = p => p && mine.some(h => p === h.key || (!/[\/.]/.test(h.key) && (p.includes(h.key) || p.includes(h.key.slice(0, 8)))));
+      items.forEach(i => {
+        i.photos = (i.photos || []).filter(p => !isGone(p.photo));
+        if (isGone(i.photo) && i.photos.length) { const n = i.photos.shift(); Object.assign(i, { photo: n.photo, credit: n.credit, license: n.license, src: n.src, label: n.label }); }
+        if (!i.photos.length) delete i.photos;
+      });
+    });
+    // Topic pictures chosen by AGA for the home page tiles
+    SUBJECTS.forEach(s => { if (!subjBase.has(s)) subjBase.set(s, s.photo); s.photo = subjBase.get(s); });
+    Object.entries(g.banners || {}).forEach(([id, v]) => { const s = SUBJECTS.find(x => x.id === id); if (s && v) s.photo = /^media\//.test(v) ? v : driveImg(v); });
     speciesIndex = null;
   }
+  const subjBase = new Map();
   async function fetchGallery() {
     if (!navigator.onLine) return;
     try {
       const j = await (await fetch(PROGRESS_URL + '?action=gallery', { cache: 'no-store' })).json();
       if (!j || !j.ok) return;
-      const before = JSON.stringify(load(GAL_KEY, null) && load(GAL_KEY, null).photos);
+      const old = load(GAL_KEY, null), sig = x => JSON.stringify(x ? [x.photos, x.hidden, x.banners] : null);
+      const changed = sig(j) !== sig(old);
       save(GAL_KEY, j); applyGallery(j);
-      if (JSON.stringify(j.photos) !== before && /^#\/m\/[^/]+\/(sp|browse)/.test(location.hash) && !document.querySelector('.sheet')) route();
+      if (changed && /^(#\/?|#\/m\/[^/]+\/(sp|browse).*|#\/s\/.*)?$/.test(location.hash) && !document.querySelector('.sheet') && !inFocus()) route();
     } catch (e) { /* keep the saved list */ }
   }
   applyGallery(load(GAL_KEY, null));

@@ -526,3 +526,28 @@ a.pg { color: inherit; text-decoration: underline; }
 .sp-fig::before { content: ""; position: absolute; inset: -24px; background: var(--bg) center / cover no-repeat; filter: blur(20px) brightness(.65); transform: scale(1.05); }
 .sp-fig .sp-photo { position: relative; width: 100%; height: auto; max-height: min(60vh, 620px); object-fit: contain; }
 .sp-fig figcaption { z-index: 1; }
+
+/* ---------- export my sightings: buttons + the printable list (PDF) ---------- */
+.ex-btns { display: grid; gap: 8px; }
+.ex-btns .btn { width: 100%; }
+.sight-form label .seg { margin-top: 6px; }
+#printArea { display: none; }
+@media print {
+  @page { margin: 14mm; }
+  body.printing > *:not(#printArea) { display: none !important; }
+  body.printing { background: #fff !important; }
+  body.printing #printArea { display: block; color: #1f1612; font: 11pt/1.45 Georgia, "Times New Roman", serif; }
+  #printArea .pr-head { display: flex; align-items: center; gap: 16px; border-bottom: 2px solid #6e1e10; padding-bottom: 10px; margin-bottom: 12px; }
+  #printArea .pr-head img { height: 54px; }
+  #printArea h1 { margin: 0; font-size: 22pt; color: #6e1e10; }
+  #printArea .pr-head p { margin: 2px 0 0; font: 10pt Arial, sans-serif; color: #54463d; }
+  #printArea .pr-stats { display: flex; gap: 24px; margin: 0 0 10px; font: 10pt Arial, sans-serif; color: #54463d; }
+  #printArea .pr-stats b { display: block; font: 700 18pt Georgia, serif; color: #6e1e10; }
+  #printArea h2 { font-size: 13pt; color: #3d0f07; margin: 14px 0 4px; break-after: avoid; }
+  #printArea h2 span { font: 9pt Arial, sans-serif; color: #8b7e74; }
+  #printArea table { width: 100%; border-collapse: collapse; font: 9.5pt Arial, sans-serif; }
+  #printArea th { text-align: left; background: #f4ece2; color: #54463d; padding: 4px 6px; font-size: 8.5pt; }
+  #printArea td { padding: 3px 6px; border-bottom: 1px solid #e6ddd2; }
+  #printArea tr { break-inside: avoid; }
+  #printArea .pr-foot { margin-top: 16px; font: 8.5pt Arial, sans-serif; color: #8b7e74; text-align: center; }
+}

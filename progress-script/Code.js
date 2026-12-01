@@ -291,7 +291,18 @@ function liveGallery_() {
         credit: `${String(r[PHOTO_COL.first - 1]).trim()} ${String(r[PHOTO_COL.surname - 1]).trim()} (AGA)`, at: r[0] instanceof Date ? r[0].getTime() : 0 });
     });
   }
-  const res = { ok: true, photos: out, at: Date.now() };
+  // "App Photo Settings" tab (set from Student Profiles): Type hide = take a photo out of the app
+  // (Key = species, Value = photo path or Drive file id); Type banner = topic picture on the home page
+  // (Key = topic id, e.g. mammals; Value = Drive file id or media/... path)
+  const hidden = [], banners = {};
+  const set = getBook_().getSheetByName('App Photo Settings');
+  if (set && set.getLastRow() > 1) set.getRange(2, 1, set.getLastRow() - 1, 3).getValues().forEach(r => {
+    const t = String(r[0]).trim().toLowerCase(), k = String(r[1]).trim(), v = String(r[2]).trim();
+    if (!k || !v) return;
+    if (t === 'hide') hidden.push({ species: k, photo: v });
+    if (t === 'banner') banners[k] = v;
+  });
+  const res = { ok: true, photos: out, hidden, banners, at: Date.now() };
   cache.put('gallery', JSON.stringify(res), 120);
   return res;
 }
